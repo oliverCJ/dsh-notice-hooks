@@ -2,7 +2,7 @@ import { defineConfig } from 'tsdown'
 
 const id = 'dsh-notice-hooks'
 
-export default defineConfig({
+export const clientConfig = defineConfig({
   name: `${id}/client`,
   entry: { client: 'src/client/index.ts' },
   outDir: 'lib',
@@ -19,3 +19,18 @@ export default defineConfig({
     intro: 'var module = { exports: {} }; var exports = module.exports;',
   },
 })
+
+export const nativeConfig = defineConfig({
+  name: `${id}/native-text-file`,
+  entry: ['src/native-text-file.ts'],
+  format: 'esm',
+  platform: 'node',
+  outputOptions: { entryFileNames: 'native-text-file.js' },
+  outDir: 'lib',
+  clean: false,
+  dts: false,
+  sourcemap: true,
+  deps: { alwaysBundle: ['@deepseek-ai/dsh-native-command'] },
+})
+
+export default [clientConfig, nativeConfig]

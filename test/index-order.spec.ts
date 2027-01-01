@@ -72,7 +72,8 @@ describe('runtime scope dispatch order', () => {
     const fiber = ctx.plugin(NoticeHooks); await fiber.await()
     const stop = { type: 'turn/end', data: { reason: { kind: 'complete' } } }
 
-    emit(ctx, 'session/event', { id: 'fixed', header: { cwd: project } }, stop)
+    emit(ctx, 'session/event', { id: 'fixed', header: { cwd: project } }, { type: 'turn/start', data: { turn: 1 } })
+    emit(ctx, 'session/event', { id: 'fixed', header: { cwd: join(root, 'other') } }, stop)
     await eventually(() => runnerState.calls.length === 2)
     expect(runnerState.calls[0]).toBe(JSON.stringify(['user', 'same-id']))
     expect(JSON.parse(runnerState.calls[1]!).at(-1)).toBe('same-id')

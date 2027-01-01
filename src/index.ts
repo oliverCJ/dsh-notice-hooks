@@ -13,21 +13,22 @@ import type { HookInvocation, SessionLike } from './types.js'
 export const name = 'dsh-notice-hooks'
 export const inject: string[] = []
 
-type SessionRuntimeImporter = () => Promise<unknown>
+type SessionRuntimeImporter = (name: string) => Promise<unknown>
 
 export async function loadAppendPluginRecord(
-  importer: SessionRuntimeImporter = () => import('@deepseek-ai/dsh-session'),
+  importer: SessionRuntimeImporter = name => import(name),
   warn: (message: string) => void = message => console.warn(message),
 ): Promise<AppendPluginRecord | undefined> {
-  try {
-    const runtime = await importer()
-    if (typeof runtime !== 'object' || runtime === null || !('appendPluginRecord' in runtime)
-      || typeof runtime.appendPluginRecord !== 'function') throw new Error('appendPluginRecord export is unavailable')
-    return runtime.appendPluginRecord as AppendPluginRecord
-  } catch {
-    warn('[dsh-notice-hooks] Session plugin-record runtime is unavailable; Chat activity rows are disabled.')
-    return undefined
+  // DSH split the record writer out of the Session library after 0.2.3-alpha.3.
+  for (const name of ['@deepseek-ai/dsh-session-store', '@deepseek-ai/dsh-session']) {
+    try {
+      const runtime = await importer(name)
+      if (typeof runtime === 'object' && runtime !== null && 'appendPluginRecord' in runtime
+        && typeof runtime.appendPluginRecord === 'function') return runtime.appendPluginRecord as AppendPluginRecord
+    } catch { /* Optional Host module; try the other release line. */ }
   }
+  warn('[dsh-notice-hooks] Session plugin-record runtime is unavailable; Chat activity rows are disabled.')
+  return undefined
 }
 function isWorkspaceRegistryLike(value: unknown): value is WorkspaceRegistryLike { return typeof value === 'object' && value !== null && 'get' in value && typeof value.get === 'function' && 'list' in value && typeof value.list === 'function' && 'resolveByPath' in value && typeof value.resolveByPath === 'function' }
 function isHookWebServer(value: unknown): value is HookWebServer { return typeof value === 'object' && value !== null && 'register' in value && typeof value.register === 'function' && 'getOrigin' in value && typeof value.getOrigin === 'function' }
@@ -43,7 +44,6 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
   const preferences = await openActivityPreferencesStore()
   const runner = createHookRunner({ logger: { warn(message, error) { try { logger.warn(message, error) } catch { /* isolated */ } } } })
   const sessions = new Map<string, SessionLike>()
-  const bindings = new Map<string, Promise<readonly HookScopeBinding[]>>()
   function warn(message: string, error: unknown): void { try { logger.warn(message, error) } catch { /* isolated */ } }
   async function bind(key: string, cwd: string | undefined): Promise<readonly HookScopeBinding[]> {
     try { return await manager.bindSession(key, cwd) }
@@ -51,8 +51,9 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
   }
   function remember(session: Session): Session {
     const key = keyOf(session)
+    // Preserve first-observation binding even when the first event has no Hook.
+    if (!sessions.has(key)) void bind(key, cwdOf(session))
     sessions.set(key, session)
-    if (!bindings.has(key)) bindings.set(key, bind(key, cwdOf(session)))
     return session
   }
   function reconcile(): void {
@@ -71,7 +72,7 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
   }
   async function dispatch(invocation: HookInvocation, session: Session): Promise<void> {
     let scopes: readonly HookScopeBinding[]
-    try { scopes = await (bindings.get(keyOf(session)) ?? bind(keyOf(session), cwdOf(session))) }
+    try { scopes = await bind(keyOf(session), cwdOf(session)) }
     catch (error) { warn('[dsh-notice-hooks] failed to resolve Session scopes', error); return }
     const candidates: ScopedHook[] = []
     for (const binding of scopes) {
@@ -94,7 +95,7 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
     catch (error) { warn('[dsh-notice-hooks] failed to append Hook dispatch notice', error) }
   }
   async function release(session: SessionLike): Promise<void> {
-    const key = keyOf(session); cleanupSessionEventState(session); sessions.delete(key); bindings.delete(key)
+    const key = keyOf(session); cleanupSessionEventState(session); sessions.delete(key)
     try { await manager.releaseSession(key) } catch (error) { warn('[dsh-notice-hooks] failed to release Session scope', error) }
   }
   try {
@@ -105,5 +106,5 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
     const webServer: unknown = ctx.get('webServer')
     if (isHookWebServer(webServer)) ctx.effect(() => registerHookServer(webServer, manager, runner, undefined, preferences), 'register Hook Settings API')
   } catch (error) { for (const session of sessions.values()) cleanupSessionEventState(session); await runner.dispose(); await preferences.dispose(); await manager.dispose(); throw error }
-  return async () => { for (const session of sessions.values()) cleanupSessionEventState(session); sessions.clear(); bindings.clear(); await runner.dispose(); await preferences.dispose(); await manager.dispose() }
+  return async () => { for (const session of sessions.values()) cleanupSessionEventState(session); sessions.clear(); await runner.dispose(); await preferences.dispose(); await manager.dispose() }
 }

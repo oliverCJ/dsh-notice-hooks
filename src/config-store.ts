@@ -31,6 +31,7 @@ export interface OpenHookConfigStoreOptions {
   readonly home?: string
   readonly path?: string
   readonly createIfMissing?: boolean
+  readonly nextRevision?: () => number
 }
 
 export class HookConfigConflictError extends Error {
@@ -213,7 +214,7 @@ export async function openHookConfigStore(
     if (signature === nextSignature) return snapshot
     signature = nextSignature
     document = parsed?.document ?? null
-    snapshot = frozenState(path, exists, snapshot.revision + 1, loadError, parsed?.hooks ?? [])
+    snapshot = frozenState(path, exists, options.nextRevision?.() ?? snapshot.revision + 1, loadError, parsed?.hooks ?? [])
     for (const listener of [...listeners]) {
       try {
         listener(snapshot)

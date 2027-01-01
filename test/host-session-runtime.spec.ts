@@ -4,6 +4,14 @@ import { describe, expect, it, vi } from 'vitest'
 import { loadAppendPluginRecord } from '../src/index.js'
 
 describe('optional Host Session runtime', () => {
+  it.each(['@deepseek-ai/dsh-session-store', '@deepseek-ai/dsh-session'])('loads the record writer from %s', async name => {
+    const appendPluginRecord = vi.fn()
+    const warn = vi.fn()
+    const load = async (id: string) => id === name ? { appendPluginRecord } : {}
+    expect(await loadAppendPluginRecord(load, warn)).toBe(appendPluginRecord)
+    expect(warn).not.toHaveBeenCalled()
+  })
+
   it('degrades when the Session runtime cannot be resolved and warns once', async () => {
     const warn = vi.fn()
     const missing = Object.assign(new Error('missing'), { code: 'ERR_MODULE_NOT_FOUND' })

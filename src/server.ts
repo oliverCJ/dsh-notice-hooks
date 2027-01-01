@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { openNativeTextFile } from '@deepseek-ai/dsh-native-command'
+import { openNativeTextFile } from './native-text-file.js'
 import { HookConfigConflictError } from './config-store.js'
 import type { HookConfigState } from './config-store.js'
 import { HookNotConfiguredEnabledError, type HookScopeBinding, type HookScopeManager } from './scope-manager.js'

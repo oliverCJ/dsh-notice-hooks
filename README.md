@@ -15,7 +15,7 @@
 <p align="center">
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-blue.svg" /></a>
   <a href="https://app.codecov.io/gh/oliverCJ/dsh-notice-hooks"><img alt="Coverage" src="https://codecov.io/gh/oliverCJ/dsh-notice-hooks/branch/main/graph/badge.svg" /></a>
-  <img alt="Version" src="https://img.shields.io/badge/version-0.1.4-blue.svg" />
+  <img alt="Version" src="https://img.shields.io/badge/version-0.1.5-blue.svg" />
   <img alt="Platform" src="https://img.shields.io/badge/platform-DeepSeek%20Harness-lightgrey.svg" />
   <img alt="Built with" src="https://img.shields.io/badge/built%20with-TypeScript-3178C6.svg" />
 </p>
@@ -38,8 +38,8 @@ Configure automation Hooks for user and project scopes to run commands on sessio
 
 ## Requirements
 
-- DeepSeek Harness with Node.js 24.9.0 or newer
-- `@deepseek-ai/dsh-session` `>=0.2.1-rc.1 <0.2.2 || >=0.2.2-0 <0.3.0`; the official plugin-record API is required for Chat activity feedback
+- DeepSeek Harness `>=0.2.1-rc.1 <0.5.0-0`, including the 0.3 and 0.4 prereleases. The client uses the host's React 18 or 19.
+- Follow your DSH release's Node.js requirements. For DSH 0.4 use Node.js `^24.22.3 || >=26.13.1` (Desktop includes its own runtime).
 - `pnpm` 11.28.5 when building from source
 - A working Session and persistence stack in the target Host profile
 
@@ -98,7 +98,7 @@ pnpm pack
 Install the generated tarball into a non-Desktop profile, replacing the version when necessary:
 
 ```sh
-dsh plugin --profile web add ./dsh-notice-hooks-0.1.4.tgz
+dsh plugin --profile web add ./dsh-notice-hooks-0.1.5.tgz
 ```
 
 Packing is preferred to installing the source directory because it validates the same file set used by npm. If you do install a local directory, run `pnpm run build` first because the runtime entry points are under `lib/`.
@@ -115,7 +115,7 @@ Packing is preferred to installing the source directory because it validates the
 
 `workspaceRegistry` is optional. When it is available, the plugin exposes registered project scopes; when it is absent or invalid, the plugin continues with the user scope only. The Bundle does not insert a fallback workspace provider and never infers a trusted project scope from an arbitrary Session `cwd`.
 
-The Session plugin-record runtime is also optional at activation. If the profile cannot resolve the Harness-owned `@deepseek-ai/dsh-session` module, Hooks, authorization, and Settings continue normally; only the compact Chat activity rows are disabled, with one Host warning. The plugin never installs a second Session runtime to fill this gap.
+Chat activity rows use the host's `appendPluginRecord` from `@deepseek-ai/dsh-session-store` or, on older releases, `@deepseek-ai/dsh-session`. If neither provides it, the Host warns once and disables only the rows. The plugin never installs a second Session runtime.
 
 After installation, enable `dsh-notice-hooks`. The Settings navigation label and page title are both **Hooks setting** in English and **Hooks 设置** in Simplified Chinese.
 
@@ -164,7 +164,8 @@ The plugin supports two independent configuration scopes:
 - The user configuration is always `~/.dsh/hook.json` and applies to every project. If it does not exist, the user Store creates an empty configuration with no enabled Hooks.
 - A project configuration is always `<workspace-root>/.dsh/hook.json` and applies only to the exact root of that registered DSH workspace. The plugin does not scan parent directories, and unregistered directories do not receive a project scope.
 - For a session in a registered workspace, matching user Hooks run first, followed by matching project Hooks. Document order is preserved within each file. A missing project file behaves as an empty scope with `exists: false`; selecting the workspace in Settings never creates the file or its `.dsh` directory.
-- A session's workspace association is fixed when first observed. Later directory changes or workspace registry changes do not rewrite that session's scope association.
+- Older hosts bind by registered path. On environment-based hosts, the session must belong to the workspace and its starting directory must match the default environment's primary directory. Until attachment, only user Hooks run. Additional directories are never scanned. A bound session does not switch projects when its owner or primary directory changes.
+- **Upgrade note:** Environment-based project approvals include the primary directory. Review project Hooks again when migrating from path-based hosts or changing the primary directory. User approvals are unchanged.
 - User and project configurations are validated independently. An invalid user configuration disables only user Hooks, while valid project Hooks continue to run. An invalid project configuration disables only that project's Hooks, while valid user Hooks continue to run. A failure in either scope does not propagate into Agent or tool execution.
 - The same Hook display ID may appear in different scopes, but it must remain unique within each configuration file. Execution, statistics, cancellation, and mutation are isolated by scope.
 
@@ -328,6 +329,6 @@ pnpm run build
 pnpm pack --dry-run
 ```
 
-Pull requests and pushes to `main` run the same frozen-lockfile checks in GitHub Actions and upload the coverage report to Codecov. Pushing a numeric version tag such as `0.1.4` runs the checks again, creates a GitHub Release, and attaches a prebuilt `.tgz` for manual installation. The release workflow does not publish to npm automatically; npm publication remains a deliberate maintainer action.
+Pull requests and pushes to `main` run the same frozen-lockfile checks in GitHub Actions and upload the coverage report to Codecov. Pushing a numeric version tag such as `0.1.5` runs the checks again, creates a GitHub Release, and attaches a prebuilt `.tgz` for manual installation. The release workflow does not publish to npm automatically; npm publication remains a deliberate maintainer action.
 
 License: [MIT](./LICENSE).

@@ -1,4 +1,4 @@
-import { lstat, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -641,6 +641,60 @@ describe('runtime ID', () => {
 })
 
 describe('授权组合与 Settings 事务', () => {
+  it('rejects an approval from a stale settings page after the primary directory changes', async () => {
+    const home = await temporaryRoot('dsh-main-change')
+    for (const name of ['before', 'after']) {
+      await mkdir(join(home, name, '.dsh'), { recursive: true })
+      await writeFile(join(home, name, '.dsh', 'hook.json'), JSON.stringify({ version: 1, hooks: {
+        Stop: [{ hooks: [{ id: 'same', type: 'command', command: name, enabled: true }] }],
+      } }))
+    }
+    let main = join(home, 'before')
+    const row = { id: 'a', title: 'A', defaultEnvironmentId: 'env' }
+    const manager = await createHookScopeManager({
+      userConfigPath: join(home, 'user.json'), authorizationPath: join(home, '.dsh', 'dsh-notice-hooks', 'authorizations.json'),
+      workspaceRegistry: { list: () => [row], get: () => row, resolveBySession: () => row,
+        resolveByPath: async () => row, environments: { mainDirectory: () => main } },
+    })
+    managers.push(manager)
+    const before = await manager.accessScope('workspace:a')
+    const reviewed = before.store.state().revision
+    main = join(home, 'after')
+    const after = await manager.accessScope('workspace:a')
+    await expect(manager.updateHookAuthorization(after, 'same', true, reviewed)).rejects.toBeInstanceOf(HookConfigConflictError)
+    expect(manager.scopeHook(after, after.store.state().hooks[0]!).authorized).toBe(false)
+  })
+
+  it('uses the session owner and isolates grants when its environment changes main directory', async () => {
+    const rows = ['first', 'owner'].map(id => ({ id, title: id, defaultEnvironmentId: id }))
+    let main = '/shared'
+    let attached = false
+    const modern = {
+      environments: { mainDirectory: (id: string) => id === 'owner' ? main : '/shared' },
+      list: () => rows, get: (id: string) => rows.find(row => row.id === id),
+      resolveByPath: async () => rows[0], resolveBySession: (id: string) => attached && id === 'known' ? rows[1] : undefined,
+    }
+    const item = hook('notify')
+    const manager = await createWithStores({ workspaceRegistry: modern }, {
+      openStore: async () => mutableStore(item), openAuthorizationStore: async () => memoryAuthorizations(),
+    })
+    managers.push(manager)
+    expect(manager.listScopes().map(scope => scope.id)).toEqual(['user', 'workspace:first', 'workspace:owner'])
+    expect(await manager.bindSession('unknown', '/shared')).toHaveLength(1)
+    expect(await manager.bindSession('known', '/shared')).toHaveLength(1)
+    attached = true
+    const binding = (await manager.bindSession('known', '/shared'))[1]!
+    expect(binding.scope).toMatchObject({ id: 'workspace:owner', path: '/shared/.dsh/hook.json' })
+    await manager.updateHookAuthorization(binding, item.id, true, 3)
+    expect(manager.scopeHook(binding, item).enabled).toBe(true)
+    main = '/different'
+    expect(await manager.bindSession('known', '/shared')).toHaveLength(1)
+    const next = await manager.accessScope('workspace:owner')
+    expect(manager.scopeHook(next, item).authorized).toBe(false)
+    main = 'relative'
+    await expect(manager.accessScope('workspace:owner')).rejects.toThrow()
+  })
+
   function mutableStore(initialHook: ResolvedHook): HookConfigStore & { replace(hook: ResolvedHook, revision?: number): void } {
     let state: HookConfigState = Object.freeze({
       path: '/user/.dsh/hook.json', exists: true, revision: 3, loadError: null, hooks: [initialHook],

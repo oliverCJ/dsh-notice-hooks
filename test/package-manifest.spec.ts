@@ -1,8 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { satisfies } from 'semver'
 import { describe, expect, it } from 'vitest'
 
 interface PackageManifest {
+  engines?: { dsh?: string }
+  dependencies?: Record<string, string>
   repository?: { type?: string; url?: string }
   homepage?: string
   bugs?: { url?: string }
@@ -10,6 +13,7 @@ interface PackageManifest {
   publishConfig?: { access?: string; registry?: string }
   scripts?: Record<string, string>
   peerDependencies?: Record<string, string>
+  peerDependenciesMeta?: Record<string, { optional?: boolean }>
   dsh?: { client?: { inject?: string[] } }
 }
 
@@ -18,6 +22,11 @@ const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as PackageManife
 const bundlePatch = readFileSync(fileURLToPath(new URL('../cordis.patch.yml', import.meta.url)), 'utf8')
 
 describe('npm package manifest', () => {
+  it('does not impose the native helper’s Cordis minor on host installations', () => {
+    expect(manifest.dependencies).not.toHaveProperty('@deepseek-ai/dsh-native-command')
+    expect(readFileSync('THIRD_PARTY_NOTICES', 'utf8')).toContain('Copyright (c) 2026 DeepSeek')
+  })
+
   it('points package metadata at the public repository', () => {
     expect(manifest.repository).toEqual({
       type: 'git',
@@ -45,11 +54,26 @@ describe('npm package manifest', () => {
     )
   })
 
-  it('requires the first RC with official plugin records without pinning unrelated shipped packages', () => {
-    expect(manifest.peerDependencies).toMatchObject({
-      '@deepseek-ai/cordis': '^4.0.5',
-      '@deepseek-ai/dsh-session': '>=0.2.1-rc.1 <0.2.2 || >=0.2.2-0 <0.3.0',
-    })
+  it('declares the DSH range and leaves both Session runtimes to the host', () => {
+    const range = manifest.engines?.dsh ?? ''
+    const peers = manifest.peerDependencies ?? {}
+    for (const version of ['0.2.1-rc.1', '0.2.2-rc.1', '0.2.3-alpha.4', '0.3.0-rc.5', '0.4.0-rc.2', '0.4.1-alpha.1']) {
+      expect(satisfies(version, range, { includePrerelease: true }), version).toBe(true)
+      expect(satisfies(version, peers['@deepseek-ai/dsh-session']!), version).toBe(true)
+      if (satisfies(version, '>=0.2.3-alpha.4', { includePrerelease: true })) {
+        expect(satisfies(version, peers['@deepseek-ai/dsh-session-store']!), version).toBe(true)
+      }
+    }
+    for (const version of ['0.2.0-rc.2', '0.2.1-alpha.5', '0.5.0-alpha.1', '0.5.0']) {
+      expect(satisfies(version, range, { includePrerelease: true }), version).toBe(false)
+    }
+    for (const name of ['@deepseek-ai/dsh-session', '@deepseek-ai/dsh-session-store']) {
+      expect(manifest.peerDependenciesMeta?.[name]?.optional).toBe(true)
+    }
+    expect(manifest.dependencies).not.toHaveProperty('@deepseek-ai/dsh-session')
+    expect(manifest.dependencies).not.toHaveProperty('@deepseek-ai/dsh-session-store')
+    for (const version of ['4.0.5', '4.1.0', '4.2.1', '4.3.0', '4.3.1-alpha.2']) expect(satisfies(version, peers['@deepseek-ai/cordis']!)).toBe(true)
+    for (const version of ['18.3.1', '19.3.1']) expect(satisfies(version, peers.react!)).toBe(true)
     expect(manifest.peerDependencies).not.toHaveProperty('@deepseek-ai/dsh-workspace')
   })
 

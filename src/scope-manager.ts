@@ -1,4 +1,4 @@
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import type { ResolvedHook } from './config.js'
 import { HookConfigConflictError, openHookConfigStore } from './config-store.js'
 import type { HookConfigState, HookConfigStore, OpenHookConfigStoreOptions } from './config-store.js'
@@ -13,10 +13,18 @@ export interface WorkspaceLike {
   readonly title: string
 }
 
+interface EnvironmentWorkspace {
+  readonly id: string
+  readonly title: string
+  readonly defaultEnvironmentId: string
+}
+
 export interface WorkspaceRegistryLike {
-  get(id: string): WorkspaceLike | undefined
-  list(): readonly WorkspaceLike[]
-  resolveByPath(path: string): Promise<WorkspaceLike | undefined>
+  get(id: string): WorkspaceLike | EnvironmentWorkspace | undefined
+  list(): readonly (WorkspaceLike | EnvironmentWorkspace)[]
+  resolveByPath(path: string): Promise<WorkspaceLike | EnvironmentWorkspace | undefined>
+  readonly environments?: { mainDirectory(id: string): string }
+  resolveBySession?(sessionId: string): EnvironmentWorkspace | undefined
 }
 
 export type HookScopeView = UserHookScopeView | WorkspaceHookScopeView
@@ -174,12 +182,31 @@ export async function createHookScopeManager(
     if (disposed) throw new Error('hook scope manager is disposed')
   }
 
+  const registry = options.workspaceRegistry
+  const usesEnvironments = registry !== undefined && 'environments' in registry
+  // A replacement directory must not restart at the revision shown in an old review.
+  let projectRevision = Date.now() * 1000
+  const nextRevision = () => ++projectRevision
+
+  // Keep only the registered primary directory, never auxiliary roots or a guessed cwd.
+  function workspaceOf(value: unknown): WorkspaceLike | undefined {
+    if (!usesEnvironments) return isWorkspaceLike(value) ? value : undefined
+    if (typeof value !== 'object' || !value || !('defaultEnvironmentId' in value)
+      || typeof value.defaultEnvironmentId !== 'string' || !value.defaultEnvironmentId
+      || !('id' in value) || !('title' in value)) return undefined
+    try {
+      const path = registry.environments?.mainDirectory(value.defaultEnvironmentId)
+      const row = { id: value.id, title: value.title, path }
+      return isWorkspaceLike(row) && isAbsolute(row.path) ? row : undefined
+    } catch { return undefined }
+  }
+
   function listedWorkspaces(): readonly WorkspaceLike[] {
     const registry = options.workspaceRegistry
     if (registry === undefined) return []
     try {
       const listed: unknown = registry.list()
-      return Array.isArray(listed) && listed.every(isWorkspaceLike) ? listed : []
+      return Array.isArray(listed) ? listed.map(workspaceOf).filter(isWorkspaceLike) : []
     } catch {
       return []
     }
@@ -189,9 +216,9 @@ export async function createHookScopeManager(
     const registry = options.workspaceRegistry
     if (registry === undefined) return undefined
     const listed = listedWorkspaces().find(value => value.id === id)
-    let direct: unknown
-    try { direct = registry.get(id) } catch { return undefined }
-    if (listed === undefined || !isWorkspaceLike(direct)) return undefined
+    let direct: WorkspaceLike | undefined
+    try { direct = workspaceOf(registry.get(id)) } catch { return undefined }
+    if (!listed || !direct || direct.id !== id) return undefined
     if (listed.path !== direct.path || listed.title !== direct.title) return undefined
     return listed
   }
@@ -235,7 +262,9 @@ export async function createHookScopeManager(
 
     const promise = (async () => {
       const scope = workspaceScope(value)
-      const store = await dependencies.openStore({ path: scope.path, createIfMissing: false })
+      const store = await dependencies.openStore({
+        path: scope.path, createIfMissing: false, ...(usesEnvironments ? { nextRevision } : {}),
+      })
       if (disposed) {
         await store.dispose()
         throw new Error('hook scope manager is disposed')
@@ -288,13 +317,15 @@ export async function createHookScopeManager(
     return entry
   }
 
-  async function resolveSession(record: SessionRecord, cwd: string | null | undefined): Promise<readonly HookScopeBinding[]> {
-    const registry = options.workspaceRegistry
+  function owner(sessionId: string): WorkspaceLike | undefined {
+    try { return workspaceOf(registry?.resolveBySession?.(sessionId)) } catch { return undefined }
+  }
+
+  async function resolveSession(record: SessionRecord, sessionId: string, cwd: string | null | undefined, primary?: WorkspaceLike): Promise<readonly HookScopeBinding[]> {
     if (registry === undefined || cwd === null || cwd === undefined || cwd.length === 0) return Object.freeze([userBinding])
     let resolved: WorkspaceLike | undefined
     try {
-      const candidate: unknown = await registry.resolveByPath(cwd)
-      resolved = isWorkspaceLike(candidate) ? candidate : undefined
+      resolved = primary ?? workspaceOf(await registry.resolveByPath(cwd))
     } catch {
       return Object.freeze([userBinding])
     }
@@ -309,7 +340,8 @@ export async function createHookScopeManager(
       if (disposed || record.released) return Object.freeze([userBinding])
       throw error
     }
-    if (record.released || matchesCurrentRegistry(entry.workspace) === undefined) {
+    if (record.released || matchesCurrentRegistry(entry.workspace) === undefined
+      || (usesEnvironments && owner(sessionId)?.id !== entry.workspace.id)) {
       if (entry.references === 0) await removeEntry(entry)
       return Object.freeze([userBinding])
     }
@@ -327,6 +359,12 @@ export async function createHookScopeManager(
         () => bindSession(sessionId, cwd),
       )
     }
+    // New Sessions may be attached after session/created. Don't cache a missing owner.
+    const primary = usesEnvironments ? owner(sessionId) : undefined
+    if (usesEnvironments && (!primary || primary.path !== cwd
+      || (current?.entry && workspaceIdentity(current.entry.workspace) !== workspaceIdentity(primary)))) {
+      return Promise.resolve([userBinding])
+    }
     if (current !== undefined) return current.promise
 
     const record: SessionRecord = {
@@ -335,7 +373,7 @@ export async function createHookScopeManager(
       promise: undefined as unknown as Promise<readonly HookScopeBinding[]>,
       releasePromise: undefined,
     }
-    record.promise = resolveSession(record, cwd)
+    record.promise = resolveSession(record, sessionId, cwd, primary)
     sessions.set(sessionId, record)
     return record.promise
   }
@@ -375,10 +413,15 @@ export async function createHookScopeManager(
     return () => listeners.delete(listener)
   }
 
+  function fingerprintScope({ scope }: HookScopeBinding): string {
+    // An environment can change its primary directory without changing workspace ID.
+    return usesEnvironments && scope.kind === 'workspace' ? JSON.stringify([scope.id, scope.path]) : scope.id
+  }
+
   function scopeHook(binding: HookScopeBinding, hook: ResolvedHook): ScopedHook {
     const runtimeScopeId = runtimeScopeIds.get(binding)
     if (runtimeScopeId === undefined) throw new Error('unknown hook scope binding')
-    const status = resolveHookStatus(binding.scope.id, hook, authorizationStore.get(binding.scope.id, hook.id))
+    const status = resolveHookStatus(fingerprintScope(binding), hook, authorizationStore.get(binding.scope.id, hook.id))
     return Object.freeze({
       scope: binding.scope,
       hook,
@@ -446,14 +489,14 @@ export async function createHookScopeManager(
       }
       if (!checkedHook.enabled) throw new HookNotConfiguredEnabledError(hookId)
 
-      const expectedFingerprint = resolveHookStatus(binding.scope.id, checkedHook).fingerprint
+      const expectedFingerprint = resolveHookStatus(fingerprintScope(binding), checkedHook).fingerprint
       await authorizationStore.prepareGrant(binding.scope.id, hookId, expectedFingerprint)
       try {
         const finalState = await binding.store.reload()
         const finalHook = finalState.hooks.find(value => value.id === hookId)
         const finalFingerprint = finalHook === undefined
           ? undefined
-          : resolveHookStatus(binding.scope.id, finalHook).fingerprint
+          : resolveHookStatus(fingerprintScope(binding), finalHook).fingerprint
         if (finalState.revision !== checked.revision || finalFingerprint !== expectedFingerprint || !finalHook?.enabled) {
           throw conflict(checked.revision, finalState.revision)
         }

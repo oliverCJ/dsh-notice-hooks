@@ -15,7 +15,7 @@
 <p align="center">
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-blue.svg" /></a>
   <a href="https://app.codecov.io/gh/oliverCJ/dsh-notice-hooks"><img alt="Coverage" src="https://codecov.io/gh/oliverCJ/dsh-notice-hooks/branch/main/graph/badge.svg" /></a>
-  <img alt="Version" src="https://img.shields.io/badge/version-0.1.4-blue.svg" />
+  <img alt="Version" src="https://img.shields.io/badge/version-0.1.5-blue.svg" />
   <img alt="Platform" src="https://img.shields.io/badge/platform-DeepSeek%20Harness-lightgrey.svg" />
   <img alt="Built with" src="https://img.shields.io/badge/built%20with-TypeScript-3178C6.svg" />
 </p>
@@ -38,8 +38,8 @@
 
 ## 环境要求
 
-- DeepSeek Harness，Node.js 24.9.0 或更高版本
-- `@deepseek-ai/dsh-session` `>=0.2.1-rc.1 <0.2.2 || >=0.2.2-0 <0.3.0`；Chat 活动提示依赖官方 plugin-record API
+- DeepSeek Harness `>=0.2.1-rc.1 <0.5.0-0`，包括 0.3、0.4 系列预发布版。客户端使用宿主提供的 React 18 或 19。
+- Node.js 请遵循所用 DSH 版本的要求。DSH 0.4 使用 `^24.22.3 || >=26.13.1`，Desktop 自带运行时。
 - 从源码构建时使用 `pnpm` 11.28.5
 - 目标 Host profile 具有可用的 Session 与持久化基础设施
 
@@ -98,7 +98,7 @@ pnpm pack
 把生成的 tarball 安装到非 Desktop profile，版本变化时相应替换文件名：
 
 ```sh
-dsh plugin --profile web add ./dsh-notice-hooks-0.1.4.tgz
+dsh plugin --profile web add ./dsh-notice-hooks-0.1.5.tgz
 ```
 
 推荐安装 tarball，因为它会验证与 npm 发布相同的文件集合。如果直接安装源码目录，必须先运行 `pnpm run build`，运行入口位于 `lib/`。
@@ -115,7 +115,7 @@ dsh plugin --profile web add ./dsh-notice-hooks-0.1.4.tgz
 
 `workspaceRegistry` 是可选服务。服务存在时插件公开已注册项目作用域；服务缺失或无效时，插件继续以纯用户作用域运行。Bundle 不再插入 fallback workspace provider，也不会把任意 Session `cwd` 推断为可信项目作用域。
 
-Session plugin-record runtime 在激活时同样是可选能力。若 profile 无法解析 Harness 自己持有的 `@deepseek-ai/dsh-session` 模块，Hook 执行、授权和 Settings 仍正常工作；只有紧凑 Chat 活动行关闭，并记录一次 Host warning。插件不会为此安装第二份 Session runtime。
+会话活动提示使用宿主 `@deepseek-ai/dsh-session-store` 或旧版 `@deepseek-ai/dsh-session` 导出的 `appendPluginRecord`。两者均不可用时，Host 警告一次，仅关闭活动行。插件不会为此安装第二份 Session 运行时。
 
 安装后启用 `dsh-notice-hooks`。Settings 导航和页面标题在中文界面显示为 `Hooks 设置`，在英文界面显示为 `Hooks setting`。
 
@@ -164,7 +164,8 @@ Session plugin-record runtime 在激活时同样是可选能力。若 profile �
 - 用户配置固定为 `~/.dsh/hook.json`，对所有项目生效。用户文件不存在时，用户 Store 会创建空的禁用配置。
 - 项目配置固定为 `<workspace-root>/.dsh/hook.json`，只对该 DSH 已注册工作区的精确根目录生效。插件不会向上扫描目录；未注册目录不会获得项目作用域。
 - 已注册工作区的会话按顺序先运行匹配的用户 Hook，再运行匹配的项目 Hook；每个文件内保持配置文档顺序。项目文件不存在时，该作用域表现为空并显示 `exists: false`，插件绝不会因为工作区存在或在 Settings 中选中它而自动创建项目文件，也不会创建项目 `.dsh` 目录。
-- 会话工作区归属在首次观测时固定；之后不会因目录切换或注册表变化而改写本次会话的作用域归属。
+- 旧版按注册路径绑定工作区。新版使用工作区环境时，要求会话归属明确，且启动目录与默认环境主目录一致。尚未关联时只运行用户 Hook，不扫描附加目录。已绑定会话不会因归属或主目录变更自动切换项目。
+- **升级提示**：使用工作区环境时，项目授权指纹包含主目录。从旧路径模式迁入或更换主目录后，请重新审核项目 Hook。用户级授权不变。
 - 用户配置与每个项目配置分别校验。用户配置 invalid 时仅禁用用户 Hook，有效项目 Hook 仍运行；项目配置 invalid 时仅禁用该项目 Hook，有效用户 Hook 仍运行。一个作用域的 Hook 失败不会传播到 Agent 或工具执行流程。
 - 同一个 Hook 展示 ID 可以出现在不同作用域，但在各自配置文件内必须唯一。执行、统计、取消和修改均按作用域隔离。
 
@@ -328,6 +329,6 @@ pnpm run build
 pnpm pack --dry-run
 ```
 
-Pull Request 和推送到 `main` 会在 GitHub Actions 中使用 frozen lockfile 执行同样的检查，并把覆盖率报告上传到 Codecov。推送 `0.1.4` 这类数字版本 tag 后，workflow 会再次检查、创建 GitHub Release，并上传可手工安装的 `.tgz`。Release workflow 不会自动发布 npm；npm 发布仍由维护者明确执行。
+Pull Request 和推送到 `main` 会在 GitHub Actions 中使用 frozen lockfile 执行同样的检查，并把覆盖率报告上传到 Codecov。推送 `0.1.5` 这类数字版本 tag 后，workflow 会再次检查、创建 GitHub Release，并上传可手工安装的 `.tgz`。Release workflow 不会自动发布 npm；npm 发布仍由维护者明确执行。
 
 许可证：[MIT](./LICENSE)。

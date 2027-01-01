@@ -46,6 +46,18 @@ function emptySnapshot(byScope: HookReviewSnapshot['byScope']): HookReviewSnapsh
 }
 
 describe('HookReviewController', () => {
+  it('does not carry review selection across a workspace directory change', async () => {
+    const client = api({ status: async () => status(projectScope, [hook('same')]) })
+    const controller = new HookReviewController({ api: client })
+    await controller.open([projectScope.id])
+    controller.toggle(pendingFor(controller.source.getSnapshot(), [projectScope.id])[0]!.key)
+    const path = '/another/.dsh/hook.json'
+    controller.accept({ ...status(projectScope, [hook('same')], 2), scope: { ...projectScope, path }, path })
+    await controller.authorize('selected')
+    expect(client.setAuthorized).not.toHaveBeenCalled()
+    controller.dispose()
+  })
+
   it('collects only configured unauthorized Hooks in requested scope and document order', () => {
     const user = status(userScope, [
       hook('unapproved'),

@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
-import { pluginRecordOf, Session, SessionId } from '@deepseek-ai/dsh-session'
+import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
+import { testSession } from './fixtures/session.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fingerprintHook } from '../src/authorization.js'
 import { openAuthorizationStore } from '../src/authorization-store.js'
@@ -183,7 +184,7 @@ describe('Cordis host composition', () => {
       PostCompactFailure: [{ matcher: '^manual$', hooks: [{ id: 'failed-compact', type: 'command', command, enabled: true }] }],
     })
     const { ctx } = await boot(root)
-    const session = Session.create(SessionId('compaction-session'))
+    const session = testSession('compaction-session')
 
     emit(ctx, 'session/event', session, { type: 'compaction/start', data: { compactionId: 'auto', turn: 1 } })
     emit(ctx, 'session/event', session, { type: 'compaction/end', data: { compactionId: 'auto', turn: 1 } })
@@ -211,7 +212,7 @@ describe('Cordis host composition', () => {
       ] }],
     })
     const { ctx } = await boot(root)
-    const session = Session.create(SessionId('notice-session'))
+    const session = testSession('notice-session')
 
     emit(ctx, 'session/event', session, {
       type: 'turn/end', data: { reason: { kind: 'complete' } },
@@ -244,7 +245,7 @@ describe('Cordis host composition', () => {
       }] }],
     })
     const { ctx } = await boot(root)
-    const session = Session.create(SessionId('session-end-notice'))
+    const session = testSession('session-end-notice')
 
     emit(ctx, 'session/disposed', session)
 

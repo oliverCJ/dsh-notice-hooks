@@ -1,4 +1,5 @@
-import { appendPluginRecord, Session, SessionId, pluginRecordOf } from '@deepseek-ai/dsh-session'
+import { appendPluginRecord, pluginRecordOf } from '@deepseek-ai/dsh-session-store'
+import { testSession } from './fixtures/session.js'
 import { describe, expect, it } from 'vitest'
 import { parseHookConfig } from '../src/config.js'
 import {
@@ -120,11 +121,11 @@ describe('Hook dispatch aggregation', () => {
 
 describe('official Session plugin record', () => {
   it('is ignorable, survives restore, and stays outside the model surface', () => {
-    const session = Session.create(SessionId('session-1'))
+    const session = testSession('session-1')
     const decision = collectHookDispatch(invocation(), [scopedHook('user', resolvedHook('notify'))])
 
     expect(appendHookDispatchNotice(session, decision.notice, appendPluginRecord)).toBe(0)
-    const hidden = Session.create(SessionId('hidden'))
+    const hidden = testSession('hidden')
     expect(appendHookDispatchNotice(hidden, decision.notice, appendPluginRecord, false)).toBeUndefined()
     expect(hidden.snapshotEvents()).toEqual([])
     const events = session.snapshotEvents()
@@ -133,13 +134,13 @@ describe('official Session plugin record', () => {
     expect(pluginRecordOf(events[0]!)).toMatchObject({ type: HOOK_DISPATCH_RECORD, data: decision.notice })
     expect(session.surface.nodes).toEqual([])
 
-    const restored = Session.create(SessionId('restored'), events)
+    const restored = testSession('restored', events)
     expect(pluginRecordOf(restored.snapshotEvents()[0]!)).toMatchObject({ type: HOOK_DISPATCH_RECORD, data: decision.notice })
     expect(restored.surface.nodes).toEqual([])
   })
 
   it('does not append without runtime capability or for empty and SessionEnd notices', () => {
-    const session = Session.create(SessionId('session-1'))
+    const session = testSession('session-1')
     const notice = { event: 'Stop' as const, triggered: [{ scope: 'user', id: 'notify' }], blocked: [] }
     expect(appendHookDispatchNotice(session, notice)).toBeUndefined()
     expect(appendHookDispatchNotice(session, undefined, appendPluginRecord)).toBeUndefined()

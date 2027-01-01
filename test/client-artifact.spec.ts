@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import { build, type UserConfig } from 'tsdown'
 import { afterEach, describe, expect, it } from 'vitest'
-import clientConfig from '../tsdown.config.js'
+import { clientConfig, nativeConfig } from '../tsdown.config.js'
 
 const temporaryDirectories: string[] = []
 
@@ -20,12 +20,22 @@ async function buildClientArtifact(): Promise<string> {
   temporaryDirectories.push(outputDirectory)
   await build({
     ...(clientConfig as UserConfig),
+    config: false,
     clean: true,
     logLevel: 'silent',
     outDir: outputDirectory,
   })
   return readFileSync(join(outputDirectory, 'client.js'), 'utf8')
 }
+
+it('bundles the text opener at the Host import path without runtime SDK dependencies', async () => {
+  const outDir = mkdtempSync(join(tmpdir(), 'dsh-notice-hooks-native-'))
+  temporaryDirectories.push(outDir)
+  await build({ ...(nativeConfig as UserConfig), config: false, outDir, logLevel: 'silent' })
+  const source = readFileSync(join(outDir, 'native-text-file.js'), 'utf8')
+  expect(source).not.toMatch(/from ['"]@deepseek-ai\//u)
+  expect(source).toContain('openNativeTextFile')
+})
 
 describe('Client bundle artifact', () => {
   it('boots using only modules supplied by the desktop platform table', async () => {

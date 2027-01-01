@@ -219,6 +219,7 @@ export class HookReviewController {
   async authorize(mode: 'selected' | 'all'): Promise<void> {
     const dialog = this.dialog
     if (dialog === null || dialog.submitting) return
+    const reviewed = this.snapshot.byScope
     const all = pendingFor(this.snapshot, dialog.scopeIds)
     const selected = new Set(dialog.selected)
     const requested = mode === 'all' ? all : all.filter(item => selected.has(item.key))
@@ -230,7 +231,7 @@ export class HookReviewController {
     for (const scopeId of dialog.scopeIds) {
       const scopeItems = requested.filter(item => item.scopeId === scopeId)
       for (const item of scopeItems) {
-        const currentStatus = this.byScope[scopeId]
+        const currentStatus = reviewed[scopeId]
         if (currentStatus === undefined) {
           failures[item.key] = 'status_unavailable'
           break
@@ -317,6 +318,16 @@ export class HookReviewController {
 
   private publish(): void {
     if (this.disposed) return
+    // A refreshed workspace may have the same public ID but a different primary directory.
+    if (this.dialog?.selected.length) {
+      const previous = this.snapshot.byScope
+      const selected = this.dialog.selected.filter(key => {
+        const scope = key.split('\0', 1)[0]!
+        return this.byScope[scope] !== undefined && previous[scope]?.revision === this.byScope[scope].revision
+          && previous[scope]?.path === this.byScope[scope].path
+      })
+      this.dialog = { ...this.dialog, selected }
+    }
     this.snapshot = this.buildSnapshot()
     for (const listener of this.listeners) listener()
   }

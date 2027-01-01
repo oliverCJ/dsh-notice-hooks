@@ -13,7 +13,7 @@ describe('GitHub workflows', () => {
     expect(ci).toContain('pnpm run check:coverage')
     expect(ci).toContain('codecov/codecov-action')
     expect(ci).toContain('fail_ci_if_error: true')
-    expect(ci).toContain('node-version: 24.9.0')
+    for (const workflow of [ci, release]) expect(workflow).toContain('node-version: 24.22.3')
     expect(ci).toContain('pnpm/action-setup')
   })
 

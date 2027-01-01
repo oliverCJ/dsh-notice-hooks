@@ -143,7 +143,7 @@ export function HookSettingsSection({ api, useHookReview, openReview, acceptRevi
   const [expandedByScope, setExpandedByScope] = useState<ReadonlyMap<string, ReadonlySet<HookEvent>>>(() => new Map())
   const [focusTargetKey, setFocusTargetKey] = useState<string | undefined>()
   const [focusRequest, setFocusRequest] = useState(0)
-  const eventRefs = useRef(new Map<HookEvent, HTMLDivElement | null>())
+  const eventRefs = useRef(new Map<HookEvent, HTMLElement | null>())
   const generation = useRef(0)
   const selectedRef = useRef(selectedScopeId)
   selectedRef.current = selectedScopeId
@@ -364,7 +364,7 @@ export function HookSettingsSection({ api, useHookReview, openReview, acceptRevi
         const scopeId = currentStatus?.scope.id ?? selectedScopeId
         const expanded = expandedByScope.get(scopeId)?.has(event) === true
         const toggleLabel = `${t(expanded ? 'collapse' : 'expand')} ${event}`
-        return <section key={event} ref={(element) => eventRefs.current.set(event, element as HTMLDivElement | null)} className={css.eventGroup} data-testid={`hook-event-${event}`} id={`dnh-event-${event}`} data-event={event}>
+        return <section key={event} ref={element => { eventRefs.current.set(event, element) }} className={css.eventGroup} data-testid={`hook-event-${event}`} id={`dnh-event-${event}`} data-event={event}>
           <div data-testid="hook-event-group">
           <div className={css.eventHeader}>
             <button className={css.groupToggle} type="button" title={toggleLabel} aria-label={toggleLabel}

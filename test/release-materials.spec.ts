@@ -7,7 +7,7 @@ const fromRoot = (path: string) => fileURLToPath(new URL(`../${path}`, import.me
 const englishReadme = readFileSync(fromRoot('README.md'), 'utf8')
 const chineseReadme = readFileSync(fromRoot('README.zh.md'), 'utf8')
 const iconSvg = readFileSync(fromRoot('icon.svg'), 'utf8')
-const manifest = JSON.parse(readFileSync(fromRoot('package.json'), 'utf8')) as { description?: string; files?: string[] }
+const manifest = JSON.parse(readFileSync(fromRoot('package.json'), 'utf8')) as { version: string; description?: string; files?: string[] }
 const enLocale = JSON.parse(readFileSync(fromRoot('locale/en.json'), 'utf8')) as { meta?: { description?: string } }
 const zhLocale = JSON.parse(readFileSync(fromRoot('locale/zh.json'), 'utf8')) as { meta?: { description?: string } }
 const EN_DESCRIPTION = 'Configure automation Hooks for user and project scopes to run commands on session, tool, permission, and context-compaction events. Manage Hook authorization manually in Hooks setting.'
@@ -56,7 +56,8 @@ describe('release documentation', () => {
       expect(readme).toContain('pnpm pack')
       expect(readme).not.toContain('--registry=')
       expect(readme).toContain('dsh plugin --profile web add dsh-notice-hooks')
-      expect(readme).toContain('dsh-notice-hooks-0.1.4.tgz')
+      expect(readme).toContain(`dsh-notice-hooks-${manifest.version}.tgz`)
+      expect(readme).toContain(`badge/version-${manifest.version}-blue.svg`)
     }
   })
 

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { appendPluginRecord, Session, SessionId } from '@deepseek-ai/dsh-session'
+import { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
+import { testSession } from './fixtures/session.js'
 import { cleanup, render, screen } from '@testing-library/react'
 import type { ComponentProps } from 'react'
 import { afterEach, describe, expect, expectTypeOf, it } from 'vitest'
@@ -29,7 +30,7 @@ const notice: HookDispatchNotice = {
 }
 
 function pluginEvent(data: unknown = notice) {
-  const session = Session.create(SessionId('client-dispatch-test'))
+  const session = testSession('client-dispatch-test')
   appendPluginRecord(session, HOOK_DISPATCH_RECORD, data as never)
   return session.snapshotEvents()[0]!
 }
@@ -98,7 +99,7 @@ describe('Hook dispatch Conversation Definition', () => {
 
   it('does not claim other plugin records', () => {
     const definition = createHookDispatchDefinition()
-    const session = Session.create(SessionId('other-plugin-event'))
+    const session = testSession('other-plugin-event')
     appendPluginRecord(session, 'plugin:other/activity' as never, notice as never)
     expect(definition.match(session.snapshotEvents()[0]! as never)).toBeNull()
   })
